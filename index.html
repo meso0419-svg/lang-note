@@ -504,7 +504,43 @@ function poolFor(mode,scope,pos){
 }
 const dirOf=L=>(DB.settings.dir&&DB.settings.dir[L])||LANG_MODES[L][0];
 function findItem(id){return DB.sentences.find(s=>s.id===id)||DB.words.find(w=>w.id===id)}
-function speak(text,lang){if(!text)return;try{const u=new SpeechSynthesisUtterance(text);u.lang=LANG[lang].code;u.rate=.9;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){toast('이 기기에서는 발음 듣기를 쓸 수 없어요.')}}
+/* pronunciation: pick a voice that really speaks the language; without one the browser reads
+   Vietnamese with an English or Korean voice, which sounds wrong, so we say so instead */
+let VOICES=[];
+function loadVoices(){try{VOICES=speechSynthesis.getVoices()||[]}catch(e){VOICES=[]}}
+loadVoices();try{speechSynthesis.addEventListener('voiceschanged',()=>{loadVoices();if(V.tab==='set'&&!V.session&&!V.setup)softRefresh()})}catch(e){}
+function voicesFor(lang){const p=LANG[lang].code.slice(0,2).toLowerCase();return VOICES.filter(v=>(v.lang||'').toLowerCase().replace('_','-').split('-')[0]===p)}
+function pickVoice(lang){
+  const list=voicesFor(lang);if(!list.length)return null;
+  const saved=DB.settings.voice&&DB.settings.voice[lang];
+  return list.find(v=>v.voiceURI===saved)||list.find(v=>/premium|enhanced|natural|neural|google|향상|고품질|프리미엄/i.test(v.name))||list.find(v=>v.localService)||list[0];
+}
+const SPEAK_RATE={vi:.8,ja:.9,en:.9,ko:.9};
+function speak(text,lang){
+  if(!text)return;
+  try{
+    if(!VOICES.length)loadVoices();
+    const v=pickVoice(lang);
+    if(!v&&VOICES.length){toast(`이 기기에 ${LANG[lang].name} 음성이 없어서 다른 언어 목소리로 읽게 돼요. 설정 → 발음 목소리에서 설치 방법을 확인해 주세요.`);return}
+    const u=new SpeechSynthesisUtterance(text);u.lang=v?v.lang:LANG[lang].code;if(v)u.voice=v;u.rate=SPEAK_RATE[lang]||.9;
+    speechSynthesis.cancel();speechSynthesis.speak(u);
+  }catch(e){toast('이 기기에서는 발음 듣기를 쓸 수 없어요.')}
+}
+const VOICE_SAMPLE={vi:'Xin chào, rất vui được gặp bạn.',ja:'こんにちは。はじめまして。',en:'Nice to meet you.'};
+function voiceSettingsHtml(){
+  const row=L=>{const list=voicesFor(L),cur=pickVoice(L);
+    return `<div class="setting-group"><b>${LANG[L].name}</b>${list.length
+      ?`<div class="row"><select class="text" id="voice-${L}" data-voice="${L}" style="flex:1;min-width:180px" aria-label="${LANG[L].name} 목소리">${list.map(v=>`<option value="${esc(v.voiceURI)}" ${cur&&cur.voiceURI===v.voiceURI?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select><button class="btn sm" data-act="voice-test" data-lang="${L}">${icon('speak',18)} 들어보기</button></div>`
+      :`<div class="err">이 기기에 ${LANG[L].name} 음성이 없어요. 아래 방법으로 설치한 뒤 앱을 다시 열어 주세요.</div>`}</div>`};
+  return `<section class="card" style="display:flex;flex-direction:column;gap:12px" aria-label="발음 목소리"><b>발음 목소리</b>
+    <div class="desc">발음은 기기에 설치된 음성으로 읽어요. 이상하게 들리면 목소리를 바꿔 보거나, 해당 언어 음성을 설치하세요. 고른 목소리는 이 기기에만 저장돼요.</div>
+    ${['vi','ja','en'].map(row).join('')}
+    <details><summary class="small" style="cursor:pointer;min-height:32px">음성 설치 방법</summary><div class="desc" style="margin-top:8px">
+      <b>아이폰·아이패드</b>: 설정 → 손쉬운 사용 → 읽기 및 말하기(또는 음성 콘텐츠) → 음성 → 베트남어(Tiếng Việt) → 목소리를 골라 다운로드. "향상된 음질"이 더 자연스러워요.<br>
+      <b>삼성폰</b>: 설정 → 일반 → 텍스트 음성 변환 → 기본 엔진을 Google 음성 서비스로 고르고 → 톱니바퀴 → 음성 데이터 설치 → 베트남어 다운로드.<br>
+      <b>Windows</b>: 설정 → 시간 및 언어 → 음성 → 음성 추가 → 베트남어.<br>
+      설치한 뒤에는 앱을 완전히 껐다 켜야 목록에 나와요.</div></details></section>`;
+}
 function streak(){let n=0;let d=todayStr();if(!DB.log[d])d=addDays(-1);while(DB.log[d]){n++;d=addDays(-1,d)}return n}
 function logAnswer(){const t=todayStr();DB.log[t]=(DB.log[t]||0)+1;markDirty('meta:log')}
 function itemLevel(i){const ks=i.en!==undefined?['blank'].concat(i.ko?['write']:[]):['f2k','k2f'];return Math.min(...ks.map(k=>srsOf(i,k).level||0))}
@@ -1138,6 +1174,7 @@ function settingsView(){
   const custom=!models.some(m=>m[0]===s.model);
   return `<h1 style="font-size:26px">설정</h1>
   ${syncSettingsHtml()}
+  ${voiceSettingsHtml()}
   <section class="card" style="display:flex;flex-direction:column;gap:6px" aria-label="학습 설정"><b>학습</b>
     <label class="switch" for="sTone"><span>베트남어 성조 엄격 채점<br><span class="small muted">끄면 성조만 틀린 답도 정답 처리해요</span></span><input id="sTone" type="checkbox" data-set="strictTone" ${s.strictTone?'checked':''}></label>
     <label class="switch" for="sAudio"><span>정답 볼 때 발음 자동 재생</span><input id="sAudio" type="checkbox" data-set="autoAudio" ${s.autoAudio?'checked':''}></label>
@@ -1231,6 +1268,7 @@ const ACT={
   later:()=>later(),
   hard:el=>toggleHard(el.dataset.id),
   speak:el=>speak(el.dataset.text,el.dataset.lang),
+  'voice-test':el=>speak(VOICE_SAMPLE[el.dataset.lang],el.dataset.lang),
   flip:()=>{V.session.cur.grade=null;reveal()},
   'blank-check':blankCheck,
   'write-ai':writeAI,
@@ -1287,6 +1325,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('compositionend',e=>{if(e.target.id==='libQ')e.target.dispatchEvent(new Event('input',{bubbles:true}))});
 document.addEventListener('change',e=>{
+  if(e.target.dataset&&e.target.dataset.voice){const L=e.target.dataset.voice;DB.settings.voice=Object.assign({},DB.settings.voice,{[L]:e.target.value});persist();speak(VOICE_SAMPLE[L],L);return}
   const k=e.target.dataset&&e.target.dataset.set;
   if(k){let v=e.target.type==='checkbox'?e.target.checked:e.target.value.trim();if(k==='model'&&!v)return;DB.settings[k]=v;save();if(e.target.id==='sModelCustom')render();toast('설정을 저장했어요.')}
   if(e.target.id==='importFile'&&e.target.files[0]){const r=new FileReader();r.onload=()=>{$('#importText').value=r.result;toast('파일을 불러왔어요. 가져오기를 눌러 주세요.')};r.readAsText(e.target.files[0])}

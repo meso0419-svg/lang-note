@@ -1,5 +1,5 @@
 // 앱 파일을 기기에 저장해서 오프라인에서도 열리게 합니다. 앱을 고치면 VERSION 숫자를 올려 주세요.
-const VERSION='v4';
+const VERSION='v5';
 const FILES=['./','./index.html','./manifest.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
